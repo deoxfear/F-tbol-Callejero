@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Fútbol Callejero - Duelo 1 vs 1</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background-color: #0b0c10;
+      touch-action: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+    }
+    #hud {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      right: 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .hud-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .badge {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #f8fafc;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+    }
+    /* Barra de Estamina */
+    #stamina-container {
+      width: 140px;
+      height: 10px;
+      background: rgba(0, 0, 0, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      border-radius: 6px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    #stamina-bar {
+      width: 100%;
+      height: 100%;
+      background: #10b981;
+      transition: width 0.1s linear, background-color 0.2s;
+    }
+    #goal-banner {
+      position: absolute;
+      top: 38%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0);
+      background: #e11d48;
+      color: white;
+      font-size: 32px;
+      font-weight: 900;
+      padding: 12px 28px;
+      border-radius: 14px;
+      letter-spacing: 2px;
+      box-shadow: 0 0 25px rgba(225, 29, 72, 0.8);
+      pointer-events: none;
+      transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      z-index: 30;
+    }
+    #goal-banner.show {
+      transform: translate(-50%, -50%) scale(1);
+    }
+    /* Joystick izquierdo */
+    #stick-base {
+      position: absolute;
+      bottom: 35px;
+      left: 25px;
+      width: 110px;
+      height: 110px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+    }
+    #stick-thumb {
+      width: 46px;
+      height: 46px;
+      background: rgba(56, 189, 248, 0.85);
+      border-radius: 50%;
+      pointer-events: none;
+      transform: translate(0px, 0px);
+    }
+    /* Controles derechos: Pique y Disparo */
+    .action-panel {
+      position: absolute;
+      bottom: 30px;
+      right: 25px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      align-items: center;
+      z-index: 20;
+    }
+    .action-btn {
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-weight: 800;
+      user-select: none;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    #sprint-btn {
+      width: 60px;
+      height: 60px;
+      background: #0ea5e9;
+      border: 2px solid rgba(255, 255, 255, 0.4);
+      font-size: 11px;
+    }
+    #sprint-btn.active {
+      background: #0284c7;
+      transform: scale(0.92);
+    }
+    #kick-btn {
+      width: 76px;
+      height: 76px;
+      background: #f43f5e;
+      border: 3px solid rgba(255, 255, 255, 0.5);
+      font-size: 13px;
+    }
+    #kick-btn:active {
+      background: #e11d48;
+      transform: scale(0.92);
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+  <div id="hud">
+    <div class="hud-row">
+      <div class="badge">⚔️ Duelo 1 vs 1 (Barrio Norte)</div>
+      <div class="badge" id="score-text">⚽ Goles: 0</div>
+    </div>
+    <div class="hud-row">
+      <div>
+        <div style="color: #94a3b8; font-size: 11px; font-weight: 700;">ESTAMINA</div>
+        <div id="stamina-container">
+          <div id="stamina-bar"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="goal-banner">¡¡GOOOOL!!</div>
+
+  <div id="stick-base">
+    <div id="stick-thumb"></div>
+  </div>
+
+  <div class="action-panel">
+    <div id="sprint-btn" class="action-btn">CORRER</div>
+    <div id="kick-btn" class="action-btn">PATEAR</div>
+  </div>
+
+  <canvas id="lienzo"></canvas>
+
+  <script>
+    // 1. ESCENA, CÁMARA Y RENDER
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x101318);
+    scene.fog = new THREE.Fog(0x101318, 15, 65);
+
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const canvas = document.getElementById('lienzo');
+    const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+
+    // 2. ILUMINACIÓN URBANA
+    const ambient = new THREE.AmbientLight(0xffedd5, 0.65);
+    scene.add(ambient);
+
+    const luz1 = new THREE.PointLight(0xffbe76, 1.4, 30);
+    luz1.position.set(0, 8, -5);
+    luz1.castShadow = true;
+    scene.add(luz1);
+
+    const luz2 = new THREE.PointLight(0xffbe76, 1.2, 30);
+    luz2.position.set(0, 8, -25);
+    luz2.castShadow = true;
+    scene.add(luz2);
+
+    // 3. CALLEJÓN Y MUROS
+    const anchoCalle = 14;
+    const largoCalle = 70;
+
+    const sueloGeo = new THREE.PlaneGeometry(anchoCalle, largoCalle);
+    const sueloMat = new THREE.MeshStandardMaterial({ color: 0x1f2227, roughness: 0.95 });
+    const suelo = new THREE.Mesh(sueloGeo, sueloMat);
+    suelo.rotation.x = -Math.PI / 2;
+    suelo.receiveShadow = true;
+    scene.add(suelo);
+
+    const muroMat = new THREE.MeshStandardMaterial({ color: 0x3d3a37, roughness: 0.85 });
+    const muroGeo = new THREE.BoxGeometry(1, 4.5, largoCalle);
+
+    const muroIzq = new THREE.Mesh(muroGeo, muroMat);
+    muroIzq.position.set(-(anchoCalle / 2 + 0.5), 2.25, 0);
+    muroIzq.receiveShadow = true;
+    scene.add(muroIzq);
+
+    const muroDer = new THREE.Mesh(muroGeo, muroMat);
+    muroDer.position.set(anchoCalle / 2 + 0.5, 2.25, 0);
+    muroDer.receiveShadow = true;
+    scene.add(muroDer);
+
+    // 4. ARQUERÍA (Piedras de barrio)
+    const piedraMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.9 });
+    const piedraGeo = new THREE.DodecahedronGeometry(0.55);
+
+    const arcoZ = -largoCalle / 2 + 3;
+    const anchoArco = 4.6;
+
+    const posteIzq = new THREE.Mesh(piedraGeo, piedraMat);
+    posteIzq.position.set(-anchoArco / 2, 0.45, arcoZ);
+    posteIzq.castShadow = true;
+    scene.add(posteIzq);
+
+    const posteDer = new THREE.Mesh(piedraGeo, piedraMat);
+    posteDer.position.set(anchoArco / 2, 0.45, arcoZ);
+    posteDer.castShadow = true;
+    scene.add(posteDer);
+
+    // 5. CREADOR DE JUGADORES CALLEJEROS
+    function crearPersonaje(colorChore, pielTono) {
+      const grupo = new THREE.Group();
+      const pielMat = new THREE.MeshStandardMaterial({ color: pielTono, roughness: 0.7 });
+
+      // Torso
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.45), pielMat);
+      torso.position.y = 1.35;
+      torso.castShadow = true;
+      grupo.add(torso);
+
+      // Cabeza
+      const cabeza = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), pielMat);
+      cabeza.position.y = 2.05;
+      cabeza.castShadow = true;
+      grupo.add(cabeza);
+
+      // Chores
+      const chore = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.46, 0.48), new THREE.MeshStandardMaterial({ color: colorChore, roughness: 0.6 }));
+      chore.position.y = 0.85;
+      chore.castShadow = true;
+      grupo.add(chore);
+
+      // Piernas descalzas
+      const piernaGeo = new THREE.BoxGeometry(0.24, 0.65, 0.25);
+      const piernaIzq = new THREE.Mesh(piernaGeo, pielMat);
+      piernaIzq.position.set(-0.2, 0.35, 0);
+      piernaIzq.castShadow = true;
+      grupo.add(piernaIzq);
+
+      const piernaDer = new THREE.Mesh(piernaGeo, pielMat);
+      piernaDer.position.set(0.2, 0.35, 0);
+      piernaDer.castShadow = true;
+      grupo.add(piernaDer);
+
+      return { grupo, piernaIzq, piernaDer };
+    }
+
+    // Nuestro jugador (Chores rojos)
+    const playerObj = crearPersonaje(0xef4444, 0xc68642);
+    const jugador = playerObj.grupo;
+    jugador.position.set(0, 0, 10);
+    scene.add(jugador);
+
+    // Rival del barrio (Chores azules oscuros)
+    const rivalObj = crearPersonaje(0x2563eb, 0x8d5524);
+    const rival = rivalObj.grupo;
+    rival.position.set(0, 0, -10);
+    scene.add(rival);
+
+    // 6. EL BALÓN
+    const radioBalon = 0.3;
+    const balon = new THREE.Mesh(
+      new THREE.SphereGeometry(radioBalon, 24, 24),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 })
+    );
+    balon.position.set(0, radioBalon, 5);
+    balon.castShadow = true;
+    scene.add(balon);
+
+    let velBalonX = 0;
+    let velBalonZ = 0;
+    const friccionAsfalto = 0.98;
+
+    // 7. SISTEMA DE ESTAMINA Y SPRINT
+    let stamina = 100;
+    let corriendo = false;
+    const staminaBar = document.getElementById('stamina-bar');
+
+    const sprintBtn = document.getElementById('sprint-btn');
+    sprintBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      corriendo = true;
+      sprintBtn.classList.add('active');
+    });
+    const pararSprint = () => {
+      corriendo = false;
+      sprintBtn.classList.remove('active');
+    };
+    window.addEventListener('touchend', pararSprint);
+    window.addEventListener('touchcancel', pararSprint);
+
+    // 8. JOYSTICK TÁCTIL
+    const stickBase = document.getElementById('stick-base');
+    const stickThumb = document.getElementById('stick-thumb');
+    let moveX = 0;
+    let moveZ = 0;
+    let stickTouchId = null;
+
+    stickBase.addEventListener('touchstart', (e) => {
+      const touch = e.changedTouches[0];
+      stickTouchId = touch.identifier;
+      calcStick(touch);
+    });
+
+    window.addEventListener('touchmove', (e) => {
+      if (stickTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === stickTouchId) {
+          calcStick(e.changedTouches[i]);
+          break;
+        }
+      }
+    });
+
+    const resetStick = (e) => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === stickTouchId) {
+          stickTouchId = null;
+          moveX = 0;
+          moveZ = 0;
+          stickThumb.style.transform = 'translate(0px, 0px)';
+          break;
+        }
+      }
+    };
+    window.addEventListener('touchend', resetStick);
+    window.addEventListener('touchcancel', resetStick);
+
+    function calcStick(touch) {
+      const rect = stickBase.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = touch.clientX - cx;
+      let dy = touch.clientY - cy;
+      const maxR = rect.width / 2;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      stickThumb.style.transform = `translate(${dx}px, ${dy}px)`;
+      moveX = dx / maxR;
+      moveZ = dy / maxR;
+    }
+
+    // 9. BOTÓN DE DISPARO
+    const kickBtn = document.getElementById('kick-btn');
+    kickBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const dist = Math.hypot(jugador.position.x - balon.position.x, jugador.position.z - balon.position.z);
+      if (dist < 1.8) {
+        const angulo = jugador.rotation.y;
+        const potencia = corriendo ? 0.85 : 0.68;
+        velBalonX = Math.sin(angulo) * potencia;
+        velBalonZ = Math.cos(angulo) * potencia;
+      }
+    });
+
+    // 10. ESTADO DEL PARTIDO
+    let goles = 0;
+    const scoreText = document.getElementById('score-text');
+    const goalBanner = document.getElementById('goal-banner');
+    let celebrando = false;
+
+    function marcarGol() {
+      if (celebrando) return;
+      celebrando = true;
+      goles++;
+      scoreText.innerText = `⚽ Goles: ${goles}`;
+      goalBanner.classList.add('show');
+
+      setTimeout(() => {
+        goalBanner.classList.remove('show');
+        // Reinicio de posiciones
+        balon.position.set(0, radioBalon, 2);
+        velBalonX = 0;
+        velBalonZ = 0;
+        jugador.position.set(0, 0, 10);
+        rival.position.set(0, 0, -12);
+        celebrando = false;
+      }, 1600);
+    }
+
+    // 11. BUCLE DE JUEGO (GAME LOOP)
+    let animPlayer = 0;
+    let animRival = 0;
+
+    function animar() {
+      requestAnimationFrame(animar);
+
+      // --- GESTIÓN DE VELOCIDAD Y ESTAMINA ---
+      let velocidadActual = 0.13;
+      if (corriendo && stamina > 0 && (moveX !== 0 || moveZ !== 0)) {
+        velocidadActual = 0.22; // Sprint
+        stamina = Math.max(0, stamina - 0.5);
+      } else {
+        stamina = Math.min(100, stamina + 0.25); // Recuperación
+      }
+      staminaBar.style.width = `${stamina}%`;
+      staminaBar.style.backgroundColor = stamina < 25 ? '#ef4444' : '#10b981';
+
+      // --- MOVIMIENTO DEL JUGADOR ---
+      if (moveX !== 0 || moveZ !== 0) {
+        jugador.position.x += moveX * velocidadActual;
+        jugador.position.z += moveZ * velocidadActual;
+        jugador.rotation.y = Math.atan2(moveX, moveZ);
+
+        animPlayer += corriendo ? 0.35 : 0.22;
+        playerObj.piernaIzq.rotation.x = Math.sin(animPlayer) * 0.5;
+        playerObj.piernaDer.rotation.x = -Math.sin(animPlayer) * 0.5;
+      } else {
+        playerObj.piernaIzq.rotation.x = 0;
+        playerObj.piernaDer.rotation.x = 0;
+      }
+
+      // Límites del callejón para el jugador
+      const limX = anchoCalle / 2 - 0.8;
+      jugador.position.x = Math.max(-limX, Math.min(limX, jugador.position.x));
+      jugador.position.z = Math.max(-largoCalle / 2 + 1, Math.min(largoCalle / 2 - 2, jugador.position.z));
+
+      // --- COMPORTAMIENTO DEL RIVAL (IA DE BARRIO) ---
+      // El rival decide si tapar la portería o salir a cortar según la distancia del balón
+      let targetX = 0;
+      let targetZ = -14;
+
+      const distBalonRival = Math.hypot(balon.position.x - rival.position.x, balon.position.z - rival.position.z);
+
+      if (balon.position.z < 2 && balon.position.z > arcoZ) {
+        // Balón en campo defensivo del rival: sale a marcar
+        targetX = balon.position.x;
+        targetZ = balon.position.z;
+      } else {
+        // Balón lejos: custodia el centro del arco
+        targetX = Math.max(-anchoArco / 2, Math.min(anchoArco / 2, balon.position.x * 0.7));
+        targetZ = arcoZ + 2.5;
+      }
+
+      // Movimiento suave del rival hacia su objetivo
+      const rivalVel = 0.095;
+      const rdx = targetX - rival.position.x;
+      const rdz = targetZ - rival.position.z;
+      const distRivalTarget = Math.hypot(rdx, rdz);
+
+      if (distRivalTarget > 0.2) {
+        rival.position.x += (rdx / distRivalTarget) * rivalVel;
+        rival.position.z += (rdz / distRivalTarget) * rivalVel;
+        rival.rotation.y = Math.atan2(rdx, rdz);
+
+        animRival += 0.2;
+        rivalObj.piernaIzq.rotation.x = Math.sin(animRival) * 0.45;
+        rivalObj.piernaDer.rotation.x = -Math.sin(animRival) * 0.45;
+      }
+
+      // Robo / despeje del rival
+      if (distBalonRival < 0.9) {
+        // El rival patea el balón hacia adelante (despeje de calle)
+        velBalonZ = 0.55 + Math.random() * 0.2;
+        velBalonX = (Math.random() - 0.5) * 0.4;
+      }
+
+      // --- FÍSICAS DEL BALÓN ---
+      balon.position.x += velBalonX;
+      balon.position.z += velBalonZ;
+      velBalonX *= friccionAsfalto;
+      velBalonZ *= friccionAsfalto;
+
+      balon.rotation.x -= velBalonZ * 0.5;
+      balon.rotation.z += velBalonX * 0.5;
+
+      // Conducción del jugador
+      const pdx = balon.position.x - jugador.position.x;
+      const pdz = balon.position.z - jugador.position.z;
+      const distPlayer = Math.hypot(pdx, pdz);
+      const radioMin = 0.85;
+
+      if (distPlayer < radioMin) {
+        const empuje = radioMin - distPlayer;
+        const nx = pdx / distPlayer;
+        const nz = pdz / distPlayer;
+        balon.position.x += nx * empuje;
+        balon.position.z += nz * empuje;
+        velBalonX += nx * 0.035;
+        velBalonZ += nz * 0.035;
+      }
+
+      // Rebote en muros
+      const limBalonX = anchoCalle / 2 - radioBalon;
+      if (balon.position.x > limBalonX) {
+        balon.position.x = limBalonX;
+        velBalonX = -velBalonX * 0.72;
+      } else if (balon.position.x < -limBalonX) {
+        balon.position.x = -limBalonX;
+        velBalonX = -velBalonX * 0.72;
+      }
+
+      // Muro trasero
+      if (balon.position.z > largoCalle / 2 - radioBalon) {
+        balon.position.z = largoCalle / 2 - radioBalon;
+        velBalonZ = -velBalonZ * 0.65;
+      }
+
+      // Detección de Gol
+      if (balon.position.z < arcoZ) {
+        if (Math.abs(balon.position.x) < anchoArco / 2) {
+          marcarGol();
+        } else {
+          balon.position.z = arcoZ;
+          velBalonZ = -velBalonZ * 0.65;
+        }
+      }
+
+      // --- CÁMARA DINÁMICA ---
+      const centroX = (jugador.position.x + balon.position.x) / 2;
+      const centroZ = (jugador.position.z + balon.position.z) / 2;
+
+      camera.position.x += (centroX - camera.position.x) * 0.08;
+      camera.position.z += ((centroZ + 9) - camera.position.z) * 0.08;
+      camera.position.y = 6.8;
+      camera.lookAt(centroX, 0.5, centroZ - 2.5);
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animar();
+  </script>
+</body>
+  </html>
+  
